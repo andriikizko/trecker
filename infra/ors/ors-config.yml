@@ -1,0 +1,26 @@
+# Конфіг OpenRouteService v9. Вмикаємо лише профіль вантажівок.
+# Файл даних region.osm.pbf готує скрипт data/download.sh (склеєні країни старту).
+ors:
+  engine:
+    profile_default:
+      build:
+        source_file: /home/ors/files/region.osm.pbf
+    profiles:
+      driving-hgv:
+        enabled: true
+        build:
+          encoder_options:
+            turn_costs: true
+            block_fords: false
+            use_acceleration: true
+          ext_storages:
+            HeavyVehicle:
+              restrictions: true
+            WayCategory:
+            WaySurfaceType:
+            Tollways:
+      driving-car:
+        enabled: false
+  endpoints:
+    routing:
+      maximum_distance: 3500000

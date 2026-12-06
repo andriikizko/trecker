@@ -1,0 +1,55 @@
+# Локальний і серверний запуск: база PostGIS, маршрутизатор ORS, API.
+# Запуск: cd infra && cp ../.env.example ../.env && docker compose --env-file ../.env up -d
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-trecker}
+      POSTGRES_USER: ${POSTGRES_USER:-trecker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../api/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-trecker}"]
+      interval: 10s
+      retries: 5
+
+  ors:
+    # OpenRouteService з профілем driving-hgv (вантажівки: висота, вага, довжина).
+    image: openrouteservice/openrouteservice:v9.0.0
+    restart: unless-stopped
+    environment:
+      REBUILD_GRAPHS: "False"
+      XMS: 2g
+      XMX: ${ORS_JAVA_MAX_MEM:-8g}
+      ORS_CONFIG_LOCATION: /home/ors/config/ors-config.yml
+    volumes:
+      - ./ors/ors-config.yml:/home/ors/config/ors-config.yml:ro
+      - ../data/pbf:/home/ors/files:ro
+      - orsgraphs:/home/ors/graphs
+      - orselevation:/home/ors/elevation_cache
+    ports:
+      - "127.0.0.1:8082:8082"
+
+  api:
+    build: ../api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-trecker}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-trecker}
+      ORS_URL: http://ors:8082/ors
+      PORT: 3000
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  pgdata:
+  orsgraphs:
+  orselevation:

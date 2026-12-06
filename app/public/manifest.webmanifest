@@ -1,0 +1,9 @@
+{
+  "name": "Trecker — висоти мостів для вантажівок",
+  "short_name": "Trecker",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f0f10",
+  "theme_color": "#0f0f10",
+  "lang": "uk"
+}
