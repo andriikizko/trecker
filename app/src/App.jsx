@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import { getObstacles, buildRoute, sendReport, load, save, driverId } from './api.js';
 
-const STYLE = import.meta.env.VITE_MAP_STYLE_URL || 'https://tiles.openfreemap.org/styles/dark';
+const MAP_STYLES = {
+  dark: import.meta.env.VITE_MAP_STYLE_DARK || 'https://tiles.openfreemap.org/styles/dark',
+  light: import.meta.env.VITE_MAP_STYLE_LIGHT || 'https://tiles.openfreemap.org/styles/positron',
+};
+
+function initialTheme() {
+  const saved = load('theme', null);
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
 const MIN_ZOOM_OBSTACLES = 11;
 
 const FIT_COLORS = ['match', ['coalesce', ['get', 'fit'], 'none'],
@@ -17,6 +26,8 @@ export default function App() {
   const mapEl = useRef(null);
   const map = useRef(null);
   const [tab, setTab] = useState('map');
+  const [theme, setTheme] = useState(initialTheme);
+  const routeData = useRef(null);
   const [vehicle, setVehicle] = useState(() => load('vehicle', DEFAULT_VEHICLE));
   const [pickMode, setPickMode] = useState(null); // 'start' | 'end' | 'report'
   const [start, setStart] = useState(null);
@@ -39,13 +50,15 @@ export default function App() {
 
   // Ініціалізація карти
   useEffect(() => {
-    const m = new maplibregl.Map({ container: mapEl.current, style: STYLE, center: [30.52, 50.45], zoom: 6, attributionControl: { compact: true } });
+    const m = new maplibregl.Map({ container: mapEl.current, style: MAP_STYLES[theme], center: [30.52, 50.45], zoom: 6, attributionControl: { compact: true } });
     map.current = m;
+    m.__theme = theme;
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     m.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true, positionOptions: { enableHighAccuracy: true } }), 'top-right');
 
-    m.on('load', () => {
-      m.addSource('route', { type: 'geojson', data: empty() });
+    // style.load спрацьовує і при старті, і після зміни теми: тоді шари треба додати заново
+    m.on('style.load', () => {
+      m.addSource('route', { type: 'geojson', data: routeData.current || empty() });
       m.addLayer({ id: 'route-casing', type: 'line', source: 'route', paint: { 'line-color': '#000', 'line-width': 9 } });
       m.addLayer({ id: 'route', type: 'line', source: 'route', paint: { 'line-color': '#ffe600', 'line-width': 5 } });
 
@@ -57,11 +70,12 @@ export default function App() {
       m.addLayer({
         id: 'obstacles-label', type: 'symbol', source: 'obstacles', minzoom: 13,
         layout: { 'text-field': ['coalesce', ['to-string', ['get', 'height_m']], '?'], 'text-size': 12, 'text-offset': [0, 1.4], 'text-font': ['Noto Sans Bold'] },
-        paint: { 'text-color': '#fff', 'text-halo-color': '#000', 'text-halo-width': 1.5 },
+        paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
       });
       m.addSource('points', { type: 'geojson', data: empty() });
       m.addLayer({ id: 'points', type: 'circle', source: 'points', paint: { 'circle-radius': 9, 'circle-color': '#ffe600', 'circle-stroke-color': '#000', 'circle-stroke-width': 3 } });
       refreshObstacles();
+      redrawPoints();
     });
 
     m.on('moveend', refreshObstacles);
@@ -97,8 +111,25 @@ export default function App() {
   }, [vehicle]);
 
   useEffect(() => {
-    const feats = [start, end, reportPoint].filter(Boolean).map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c } }));
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'light' ? '#ffffff' : '#0f0f10');
+    save('theme', theme);
+    const m = map.current;
+    if (m && m.__theme !== theme) {
+      m.__theme = theme;
+      m.setStyle(MAP_STYLES[theme], { diff: false });
+    }
+  }, [theme]);
+
+  const pointsRef = useRef([]);
+  function redrawPoints() {
+    const feats = pointsRef.current.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c } }));
     map.current?.getSource('points')?.setData({ type: 'FeatureCollection', features: feats });
+  }
+
+  useEffect(() => {
+    pointsRef.current = [start, end, reportPoint].filter(Boolean);
+    redrawPoints();
   }, [start, end, reportPoint]);
 
   async function onRoute() {
@@ -106,6 +137,7 @@ export default function App() {
     setBusy(true);
     try {
       const res = await buildRoute(start, end, vehicle);
+      routeData.current = res.route;
       map.current.getSource('route').setData(res.route);
       const s = res.route.features[0].properties.summary;
       setRouteInfo({ km: (s.distance / 1000).toFixed(0), min: Math.round(s.duration / 60), warnings: res.warnings });
@@ -137,10 +169,21 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="brand-mark">T</span>trecker</div>
-        <button className="chip" onClick={() => setTab('vehicle')}>
-          <span className="chip-label">Висота</span> {Number(vehicle.height).toFixed(2)} м
-        </button>
+        <div className="brand"><span className="brand-mark">T</span>Tracker</div>
+        <div className="top-actions">
+          <button className="chip" onClick={() => setTab('vehicle')}>
+            <span className="chip-label">Висота</span> {Number(vehicle.height).toFixed(2)} м
+          </button>
+          <button
+            className="theme-toggle"
+            role="switch"
+            aria-checked={theme === 'light'}
+            aria-label={theme === 'light' ? 'Увімкнути темну тему' : 'Увімкнути світлу тему'}
+            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+          >
+            <span className="theme-knob">{theme === 'light' ? '☀' : '☾'}</span>
+          </button>
+        </div>
       </header>
 
       <div className="map" ref={mapEl} />

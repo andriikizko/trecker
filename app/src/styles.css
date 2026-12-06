@@ -1,4 +1,4 @@
-/* Темна тема з жовтим акцентом: контрастно вдень і не сліпить уночі. */
+/* Дві теми з жовтим акцентом. Темна не сліпить уночі, світла краще читається на сонці. */
 :root {
   --bg: #0f0f10;
   --surface: #1a1a1c;
@@ -13,13 +13,35 @@
   --green: #34c759;
   --grey: #8e8e93;
   --radius: 14px;
+  --shadow: rgba(0, 0, 0, 0.5);
+  --overlay: rgba(15, 15, 16, 0.9);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
   background: var(--bg);
 }
 
+:root[data-theme='light'] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f2f2f4;
+  --line: #e2e2e6;
+  --text: #111113;
+  --muted: #6b6b72;
+  --accent: #ffe600;
+  --accent-ink: #111113;
+  --shadow: rgba(0, 0, 0, 0.15);
+  --overlay: rgba(255, 255, 255, 0.95);
+}
+/* на білому жовтий текст не читається, тож активні елементи підкреслюємо інакше */
+:root[data-theme='light'] .tabbar button.active { color: var(--text); }
+:root[data-theme='light'] .tabbar button.active .tab-icon { background: var(--accent); border-radius: 8px; padding: 2px 10px; }
+:root[data-theme='light'] .btn-ghost.done { color: var(--text); background: #fff9b3; }
+:root[data-theme='light'] .stats b { color: var(--text); }
+:root[data-theme='light'] .maplibregl-ctrl-group button span { filter: none; }
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); transition: background 0.2s, color 0.2s; }
 button { font: inherit; cursor: pointer; }
 
 .app { position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
@@ -30,7 +52,7 @@ button { font: inherit; cursor: pointer; }
   padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
   background: var(--bg); border-bottom: 1px solid var(--line); z-index: 2;
 }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 20px; letter-spacing: -0.5px; text-transform: lowercase; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 20px; letter-spacing: -0.5px; }
 .brand-mark {
   width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
   background: var(--accent); color: var(--accent-ink); font-weight: 900;
@@ -40,6 +62,19 @@ button { font: inherit; cursor: pointer; }
   border-radius: 999px; padding: 7px 14px; font-weight: 700;
 }
 .chip-label { color: var(--muted); font-weight: 500; margin-right: 4px; }
+.top-actions { display: flex; align-items: center; gap: 10px; }
+
+/* Перемикач теми */
+.theme-toggle {
+  position: relative; width: 56px; height: 32px; border-radius: 999px; padding: 0;
+  background: var(--surface-2); border: 1px solid var(--line); transition: background 0.2s;
+}
+.theme-knob {
+  position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 14px; line-height: 1;
+  background: var(--accent); color: var(--accent-ink); transition: transform 0.2s;
+}
+.theme-toggle[aria-checked='true'] .theme-knob { transform: translateX(24px); }
 
 .tabbar {
   display: grid; grid-template-columns: repeat(4, 1fr);
@@ -56,7 +91,7 @@ button { font: inherit; cursor: pointer; }
 .sheet {
   position: absolute; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom));
   background: var(--surface); border-radius: 20px 20px 0 0; padding: 18px 16px;
-  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5); z-index: 2;
+  box-shadow: 0 -10px 30px var(--shadow); z-index: 2;
   display: flex; flex-direction: column; gap: 12px; max-height: 60%; overflow-y: auto;
 }
 .sheet h2 { margin: 0; font-size: 20px; font-weight: 800; }
@@ -109,7 +144,7 @@ button { font: inherit; cursor: pointer; }
 
 .hint {
   position: absolute; top: calc(64px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
-  background: rgba(15, 15, 16, 0.9); border: 1px solid var(--line); padding: 8px 14px; border-radius: 999px;
+  background: var(--overlay); color: var(--text); border: 1px solid var(--line); padding: 8px 14px; border-radius: 999px;
   font-size: 13px; z-index: 2; white-space: nowrap;
 }
 .hint-accent { background: var(--accent); color: var(--accent-ink); font-weight: 800; border: 0; top: calc(104px + env(safe-area-inset-top)); }

@@ -3,12 +3,18 @@ import cors from 'cors';
 import pg from 'pg';
 import { parseVehicle, classify, SAFETY_MARGIN_M } from './vehicle.js';
 
-const { DATABASE_URL, ORS_URL = 'http://localhost:8082/ors', ORS_API_KEY, PORT = 3000, CORS_ORIGIN = '*' } = process.env;
+// ORS_URL: публічний https://api.openrouteservice.org (потрібен ORS_API_KEY) або свій сервер, напр. http://localhost:8082/ors
+const { DATABASE_URL, ORS_URL = 'https://api.openrouteservice.org', ORS_API_KEY, CORS_ORIGIN = '*' } = process.env;
 
-const pool = new pg.Pool({ connectionString: DATABASE_URL });
+// Serverless: одне зʼєднання на екземпляр функції. Для Neon бери pooled-рядок підключення.
+const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1, ssl: DATABASE_URL?.includes('localhost') ? false : { rejectUnauthorized: false } });
 const app = express();
+const r = express.Router();
 app.use(cors({ origin: CORS_ORIGIN }));
 app.use(express.json({ limit: '100kb' }));
+// На Vercel запити приходять як /api/..., локально можна і без префікса
+app.use('/api', r);
+app.use('/', r);
 
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((err) => {
@@ -30,13 +36,13 @@ function parseLonLat(p, name) {
   return [lon, lat];
 }
 
-app.get('/health', wrap(async (_req, res) => {
+r.get('/health', wrap(async (_req, res) => {
   await pool.query('SELECT 1');
   res.json({ ok: true });
 }));
 
 // Перешкоди в межах екрана карти. ?bbox=minLon,minLat,maxLon,maxLat[&height=4]
-app.get('/obstacles', wrap(async (req, res) => {
+r.get('/obstacles', wrap(async (req, res) => {
   const bbox = String(req.query.bbox || '').split(',').map(Number);
   if (bbox.length !== 4 || bbox.some((n) => !Number.isFinite(n))) throw badRequest('bbox: minLon,minLat,maxLon,maxLat');
   const [minLon, minLat, maxLon, maxLat] = bbox;
@@ -62,7 +68,7 @@ app.get('/obstacles', wrap(async (req, res) => {
 }));
 
 // Маршрут для вантажівки. Body: { start:[lon,lat], end:[lon,lat], vehicle:{height, weight, length, width} }
-app.post('/route', wrap(async (req, res) => {
+r.post('/route', wrap(async (req, res) => {
   const start = parseLonLat(req.body.start, 'start');
   const end = parseLonLat(req.body.end, 'end');
   const vehicle = parseVehicle(req.body.vehicle);
@@ -106,7 +112,7 @@ app.post('/route', wrap(async (req, res) => {
 }));
 
 // Звіт водія: підтвердження чи нова висота. Body: { driver_id, lon, lat, measured_height_m, obstacle_id?, photo_url?, comment? }
-app.post('/reports', wrap(async (req, res) => {
+r.post('/reports', wrap(async (req, res) => {
   const { driver_id, obstacle_id = null, photo_url = null, comment = null } = req.body;
   if (typeof driver_id !== 'string' || driver_id.length < 8 || driver_id.length > 64) throw badRequest('driver_id');
   const [lon, lat] = parseLonLat([req.body.lon, req.body.lat], 'lon/lat');
@@ -125,4 +131,4 @@ app.post('/reports', wrap(async (req, res) => {
   res.status(201).json({ id: rows[0].id });
 }));
 
-app.listen(PORT, () => console.log(`trecker api на порту ${PORT}`));
+export default app;

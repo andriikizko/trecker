@@ -1,5 +1,6 @@
-# Локальний і серверний запуск: база PostGIS, маршрутизатор ORS, API.
-# Запуск: cd infra && cp ../.env.example ../.env && docker compose --env-file ../.env up -d
+# Не потрібно для Vercel. Це на потім: локальна база PostGIS і власний ORS,
+# коли ліміту публічного ключа (2 000 маршрутів на день) стане замало.
+# Запуск: cd infra && docker compose --env-file ../.env up -d
 services:
   db:
     image: postgis/postgis:16-3.4
@@ -34,20 +35,6 @@ services:
       - orselevation:/home/ors/elevation_cache
     ports:
       - "127.0.0.1:8082:8082"
-
-  api:
-    build: ../api
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-trecker}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-trecker}
-      ORS_URL: http://ors:8082/ors
-      PORT: 3000
-      CORS_ORIGIN: ${CORS_ORIGIN:-*}
-    ports:
-      - "127.0.0.1:3000:3000"
 
 volumes:
   pgdata:

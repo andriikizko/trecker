@@ -1,42 +1,39 @@
-# trecker
+# Tracker
 
-Навігатор для вантажівок і автобусів, що показує висоти мостів і тунелів та будує маршрут в обʼїзд низьких перешкод.
+Навігатор для вантажівок і автобусів: показує висоти мостів і тунелів і будує маршрут в обʼїзд низьких перешкод.
 Країни старту: Україна, Молдова, Польща, Словаччина, Угорщина, Австрія, Німеччина.
 
 > Висоти наводяться за даними OpenStreetMap і водіїв. Це не гарантія: водій завжди перевіряє дорожній знак.
 
-## Структура
+## Як це працює
 
-| Папка | Що там |
-|---|---|
-| `app/` | Клієнт: React + MapLibre, PWA. Карта, маршрут, профіль машини, звіти водіїв |
-| `api/` | Бекенд Node.js: перешкоди в межах карти, маршрут через ORS, звіти водіїв. Схема бази в `api/db/schema.sql` |
-| `data/` | Завантаження OSM з Geofabrik, імпорт перешкод у PostGIS, підрахунок покриття висот |
-| `infra/` | Docker Compose: PostGIS, OpenRouteService (профіль `driving-hgv`), API |
+| Частина | Де працює | Що робить |
+|---|---|---|
+| `app/` | Vercel (статичний сайт) | React + MapLibre, PWA. Карта, маршрут, профіль машини, звіти водіїв. Темна і світла тема з перемикачем |
+| `api/` | Vercel (serverless-функція) | Перешкоди на видимій частині карти, маршрут через OpenRouteService з попередженнями, звіти водіїв |
+| База | Neon (Postgres + PostGIS), підключається у Vercel | Перешкоди і звіти. Схема в `api/db/schema.sql` |
+| `data/` + GitHub Actions | GitHub, щодня о 02:17 UTC | Завантаження OSM з Geofabrik, імпорт мостів/тунелів/обмежувачів у базу, таблиця покриття |
+| Маршрути | api.openrouteservice.org | Профіль `driving-hgv` з висотою, вагою, довжиною. Безкоштовно до 2 000 маршрутів на день |
+| Карта | OpenFreeMap | Безкоштовні тайли без ключа |
+| `infra/` | на потім | Власний ORS і PostGIS у Docker, коли ліміту публічного ORS стане замало |
 
-## Запуск на сервері (VPS, від 16 ГБ RAM)
+## Змінні середовища (Vercel → Settings → Environment Variables)
 
-```bash
-cp .env.example .env            # заповнити POSTGRES_PASSWORD
-./data/download.sh              # вигрузки країн + склеєний region.osm.pbf для ORS
-cd infra && docker compose --env-file ../.env up -d
-# перший запуск ORS будує граф, це може тривати годину й більше
+- `DATABASE_URL`: Vercel додає сам після підключення Neon.
+- `ORS_API_KEY`: ключ з https://openrouteservice.org/dev/#/signup
 
-cd ../data && pip install -r requirements.txt
-export DATABASE_URL=postgres://trecker:ПАРОЛЬ@localhost:5432/trecker
-./update.sh                     # імпорт перешкод і таблиця покриття по країнах
-```
+Для GitHub Actions той самий `DATABASE_URL` додається як секрет репозиторію.
 
-## Клієнт локально
+## Локальна розробка
 
 ```bash
-cd app && npm install
-echo "VITE_API_URL=http://localhost:3000" > .env.local
-npm run dev
+npm install
+cp .env.example .env         # заповнити DATABASE_URL і ORS_API_KEY
+node --env-file=.env api/_lib/dev.js   # API на http://localhost:3000
+cd app && npm install && echo "VITE_API_URL=http://localhost:3000" > .env.local && npm run dev
 ```
 
-Без власного сервера ORS можна тимчасово використати публічний ключ openrouteservice.org (2 000 маршрутів на день):
-`ORS_URL=https://api.openrouteservice.org ORS_API_KEY=... npm start` у папці `api/`.
+Тести: `npm test` (API) і `cd data && python -m pytest` (розбір висот).
 
 ## Кольори на карті
 

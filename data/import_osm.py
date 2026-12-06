@@ -1,7 +1,7 @@
 """Імпорт перешкод по висоті з OSM-вигрузки країни в PostGIS.
 
 Використання:
-    pip install osmium psycopg[binary]
+    pip install -r requirements.txt
     python import_osm.py --country UA --pbf pbf/UA.osm.pbf --db postgres://trecker:...@localhost:5432/trecker
 
 Що імпортується:
@@ -9,12 +9,16 @@
   * дороги з maxheight (тунель або проїзд під мостом);
   * тунелі без maxheight (стан "висота невідома");
   * проїзди під мостами без maxheight: перетин дороги з мостом, теж "невідома".
+
+Запускається щодня з GitHub Actions (.github/workflows/import-osm.yml).
 """
 import argparse
 import io
 
 import osmium
 import psycopg
+from shapely import wkt as swkt
+from shapely.strtree import STRtree
 
 from maxheight import parse_maxheight
 
@@ -76,6 +80,25 @@ class Collector(osmium.SimpleHandler):
             self.roads.append((w.id, layer(w.tags), name, geom))
 
 
+def find_underpasses(roads, bridges):
+    """Дороги, що проходять під мостом (міст на вищому layer), без maxheight.
+    Рахуємо тут, а не в базі: безкоштовний Neon має лише 0.5 ГБ."""
+    if not bridges or not roads:
+        return []
+    bgeoms = [swkt.loads(b[2]) for b in bridges]
+    blayers = [b[1] for b in bridges]
+    tree = STRtree(bgeoms)
+    found = []
+    for osm_id, road_layer, name, road_wkt in roads:
+        road = swkt.loads(road_wkt)
+        for i in tree.query(road, predicate="intersects"):
+            if blayers[i] > road_layer:
+                pt = road.intersection(bgeoms[i]).representative_point()
+                found.append(("way", osm_id, "bridge", None, None, name, pt.wkt))
+                break  # одна позначка на дорогу
+    return found
+
+
 def copy_rows(cur, sql, rows):
     with cur.copy(sql) as cp:
         for row in rows:
@@ -94,36 +117,17 @@ def main():
     c.apply_file(args.pbf, locations=True, idx="flex_mem")
     print(f"   перешкод з тегами: {len(c.obstacles)}, мостів: {len(c.bridges)}, доріг-кандидатів: {len(c.roads)}")
 
+    under = find_underpasses(c.roads, c.bridges)
+    print(f"   проїздів під мостами без висоти: {len(under)}")
+    rows = c.obstacles + under
+
     with psycopg.connect(args.db) as conn, conn.cursor() as cur:
-        cur.execute("""
-            CREATE TEMP TABLE stage_obs (osm_type text, osm_id bigint, kind text, h numeric,
-                                         raw text, name text, wkt text);
-            CREATE TEMP TABLE stage_bridges (osm_id bigint, layer int, wkt text);
-            CREATE TEMP TABLE stage_roads (osm_id bigint, layer int, name text, wkt text);
-        """)
-        copy_rows(cur, "COPY stage_obs FROM STDIN", c.obstacles)
-        copy_rows(cur, "COPY stage_bridges FROM STDIN", c.bridges)
-        copy_rows(cur, "COPY stage_roads FROM STDIN", c.roads)
-
-        # проїзди під мостами без maxheight -> точка перетину, висота невідома
-        cur.execute("""
-            ALTER TABLE stage_bridges ADD COLUMN geom geometry;
-            UPDATE stage_bridges SET geom = ST_GeomFromText(wkt, 4326);
-            CREATE INDEX ON stage_bridges USING GIST (geom);
-            ALTER TABLE stage_roads ADD COLUMN geom geometry;
-            UPDATE stage_roads SET geom = ST_GeomFromText(wkt, 4326);
-
-            INSERT INTO stage_obs
-            SELECT DISTINCT ON (r.osm_id) 'way', r.osm_id, 'bridge', NULL, NULL, r.name,
-                   ST_AsText(ST_PointOnSurface(ST_Intersection(r.geom, b.geom)))
-            FROM stage_roads r
-            JOIN stage_bridges b ON ST_Intersects(r.geom, b.geom) AND b.layer > r.layer
-            WHERE NOT EXISTS (SELECT 1 FROM stage_obs s WHERE s.osm_type = 'way' AND s.osm_id = r.osm_id);
-        """)
-
+        cur.execute("""CREATE TEMP TABLE stage_obs (osm_type text, osm_id bigint, kind text, h numeric,
+                                                raw text, name text, wkt text)""")
+        copy_rows(cur, "COPY stage_obs FROM STDIN", rows)
         cur.execute("""
             INSERT INTO obstacles (osm_type, osm_id, kind, maxheight_m, maxheight_raw, road_name, country, geom, updated_at)
-            SELECT osm_type, osm_id, kind, h, raw, name, %s, ST_GeomFromText(wkt, 4326), now()
+            SELECT DISTINCT ON (osm_type, osm_id) osm_type, osm_id, kind, h, raw, name, %s, ST_GeomFromText(wkt, 4326), now()
             FROM stage_obs
             ON CONFLICT (osm_type, osm_id) DO UPDATE SET
               kind = EXCLUDED.kind, maxheight_m = EXCLUDED.maxheight_m,
@@ -131,6 +135,10 @@ def main():
               country = EXCLUDED.country, geom = EXCLUDED.geom, updated_at = now()
         """, (args.country,))
         print(f"   записано/оновлено: {cur.rowcount}")
+        # перешкоди, яких більше немає в OSM (не оновлювались у цьому прогоні), видаляємо
+        cur.execute("""DELETE FROM obstacles WHERE country = %s AND updated_at < now()
+                         AND id NOT IN (SELECT obstacle_id FROM reports WHERE obstacle_id IS NOT NULL)""", (args.country,))
+        print(f"   видалено застарілих: {cur.rowcount}")
     print("готово")
 
 
