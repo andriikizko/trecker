@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "cd app && npm install && npm run build",
+    "build": "cd app && npm install && npm run build && rm -rf ../dist && cp -r dist ../dist",
     "dev:api": "node --watch api/_lib/dev.js",
     "dev:app": "cd app && npm run dev",
     "test": "node --test api/_lib/vehicle.test.js"
