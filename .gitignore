@@ -6,3 +6,5 @@ dist/
 data/pbf/
 data/out/
 .DS_Store
+__pycache__/
+.pytest_cache/
